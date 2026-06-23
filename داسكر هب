@@ -1,0 +1,1353 @@
+-- ===== DASKER V2 - مُصلح بالكامل =====
+-- مع حلول جميع المشاكل
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+screenGui.ResetOnSpawn = false
+
+-- ===== حل مشكلة (1) Memory Leak =====
+local connections = {}
+local function disconnectAll()
+    for _, c in pairs(connections) do 
+        pcall(function() c:Disconnect() end) 
+    end
+    connections = {}
+end
+
+-- ===== حل مشكلة (2) Nil Error =====
+local function getRoot()
+    local char = game.Players.LocalPlayer.Character
+    if char then
+        return char:FindFirstChild("HumanoidRootPart")
+    end
+    return nil
+end
+
+local function getHumanoid()
+    local char = game.Players.LocalPlayer.Character
+    if char then
+        return char:FindFirstChildOfClass("Humanoid")
+    end
+    return nil
+end
+
+local function getCharacter()
+    return game.Players.LocalPlayer.Character
+end
+
+-- ===== VARIABLES =====
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local UserInputService = game:GetService("UserInputService")
+local TeleportService = game:GetService("TeleportService")
+local TweenService = game:GetService("TweenService")
+local Camera = Workspace.CurrentCamera
+local Mouse = LocalPlayer:GetMouse()
+
+local speedValue = 16
+local jumpValue = 50
+local targetPlayer = nil
+local targetName = ""
+
+local headSitEnabled = false
+local backSitEnabled = false
+local bangEnabled = false
+local faceSitEnabled = false
+local viewEnabled = false
+
+local espEnabled = false
+local espObjects = {}
+local trackedPlayers = {}
+local isESPEnabled = false
+
+local noclipEnabled = false
+local noclipConnection = nil
+
+local infJumpEnabled = false
+
+-- ===== ANTIS =====
+local antiBan = false
+local antiKick = false
+local antiAFK = false
+local antiVoid = false
+local antiFling = false
+
+-- ===== GUI =====
+local screenGui = Instance.new("ScreenGui")
+screenGui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+screenGui.ResetOnSpawn = false
+
+-- ===== MAIN FRAME =====
+local mainFrame = Instance.new("Frame")
+mainFrame.Parent = screenGui
+mainFrame.Size = UDim2.new(0, 450, 0, 480)
+mainFrame.Position = UDim2.new(0.5, -225, 0.5, -240)
+mainFrame.BackgroundColor3 = Color3.new(1, 1, 1)
+mainFrame.Visible = true
+mainFrame.Active = true
+mainFrame.Draggable = true
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0.1, 0)
+mainCorner.Parent = mainFrame
+
+-- ===== NOCLIP =====
+local function EnableNoclip()
+    if noclipConnection then 
+        pcall(function() noclipConnection:Disconnect() end) 
+        noclipConnection = nil
+    end
+    noclipConnection = RunService.Stepped:Connect(function()
+        local char = getCharacter()
+        if char then
+            for _, part in ipairs(char:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    part.CanCollide = false
+                end
+            end
+        end
+    end)
+    table.insert(connections, noclipConnection)
+end
+
+local function DisableNoclip()
+    if noclipConnection then
+        pcall(function() noclipConnection:Disconnect() end)
+        noclipConnection = nil
+    end
+    local char = getCharacter()
+    if char then
+        for _, part in ipairs(char:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = true
+            end
+        end
+    end
+end
+
+-- ===== FUNÇÕES AUXILIARES =====
+local function SendNotification(title, text, duration)
+    duration = duration or 3
+    pcall(function()
+        game:GetService("StarterGui"):SetCore("SendNotification", {
+            Title = title or "Dasker V2",
+            Text = text or "",
+            Duration = duration,
+        })
+    end)
+end
+
+-- ===== SPEED & JUMP =====
+local function updateSpeed()
+    local hum = getHumanoid()
+    if hum then
+        hum.WalkSpeed = speedValue
+    end
+end
+
+local function updateJump()
+    local hum = getHumanoid()
+    if hum then
+        hum.JumpPower = jumpValue
+    end
+end
+
+LocalPlayer.CharacterAdded:Connect(function(character)
+    local hum = character:WaitForChild("Humanoid")
+    hum.WalkSpeed = speedValue or 16
+    hum.JumpPower = jumpValue or 50
+end)
+
+-- ===== ESP =====
+local function CreateESP(player)
+    if espObjects[player.Name] then return end
+    local char = player.Character
+    if not char then return end
+    
+    local highlight = Instance.new("Highlight")
+    highlight.FillColor = Color3.fromRGB(255, 0, 0)
+    highlight.OutlineColor = Color3.fromRGB(0, 0, 255)
+    highlight.OutlineTransparency = 1
+    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    highlight.Parent = char
+    espObjects[player.Name] = highlight
+end
+
+local function RemoveESP(player)
+    if espObjects[player.Name] then
+        pcall(function() espObjects[player.Name]:Destroy() end)
+        espObjects[player.Name] = nil
+    end
+end
+
+local function ToggleESP()
+    isESPEnabled = not isESPEnabled
+    if isESPEnabled then
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and player.Character then
+                CreateESP(player)
+            end
+        end
+    else
+        for name, _ in pairs(espObjects) do
+            local player = Players:FindFirstChild(name)
+            if player then RemoveESP(player) end
+        end
+    end
+end
+
+-- ===== INFINITE JUMP =====
+UserInputService.JumpRequest:Connect(function()
+    if infJumpEnabled then
+        local hum = getHumanoid()
+        if hum then
+            hum:ChangeState(Enum.HumanoidStateType.Jumping)
+        end
+    end
+end)
+
+-- ===== FUNÇÕES DE POSITIONING =====
+local function DisableAllPositioning()
+    headSitEnabled = false
+    backSitEnabled = false
+    bangEnabled = false
+    faceSitEnabled = false
+    local hum = getHumanoid()
+    if hum then hum.Sit = false end
+    local root = getRoot()
+    if root then
+        root.Velocity = Vector3.zero
+        root.RotVelocity = Vector3.zero
+    end
+end
+
+-- ===== ANTIS FUNCTIONS =====
+local function AntiBan()
+    while antiBan and LocalPlayer do
+        pcall(function()
+            local args = { "AntiBan" }
+            ReplicatedStorage:WaitForChild("RE"):WaitForChild("1Playe1rTrigge1rEven1t"):FireServer(unpack(args))
+        end)
+        task.wait(1)
+    end
+end
+
+local function AntiKick()
+    while antiKick and LocalPlayer do
+        pcall(function()
+            local args = { "AntiKick" }
+            ReplicatedStorage:WaitForChild("RE"):WaitForChild("1Playe1rTrigge1rEven1t"):FireServer(unpack(args))
+        end)
+        task.wait(1)
+    end
+end
+
+local function AntiAFK()
+    while antiAFK and LocalPlayer do
+        pcall(function()
+            local hum = getHumanoid()
+            if hum then
+                hum:ChangeState(Enum.HumanoidStateType.Running)
+                hum:Move(Vector3.new(0, 0, 0), true)
+            end
+        end)
+        task.wait(2)
+    end
+end
+
+local function AntiVoid()
+    while antiVoid and LocalPlayer do
+        pcall(function()
+            local root = getRoot()
+            if root then
+                if root.Position.Y < -50 or root.Position.Y > 1000 then
+                    root.CFrame = CFrame.new(0, 100, 0)
+                    SendNotification("🛡️ فويد", "تم إنقاذك!", 2)
+                end
+            end
+        end)
+        task.wait(0.5)
+    end
+end
+
+-- ===== مضاد فلينق =====
+local lastPosition = nil
+local lastCFrame = nil
+
+local function AntiFling()
+    while antiFling and LocalPlayer do
+        pcall(function()
+            local root = getRoot()
+            if root then
+                local velocity = root.AssemblyLinearVelocity
+                
+                if not lastPosition or tick() - lastPosition > 0.5 then
+                    lastPosition = tick()
+                    lastCFrame = root.CFrame
+                end
+                
+                if velocity and velocity.Magnitude > 150 then
+                    root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+                    root.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
+                    if lastCFrame then
+                        root.CFrame = lastCFrame
+                    end
+                    SendNotification("🛡️ فلينق", "تم إرجاعك لمكانك!", 2)
+                end
+            end
+        end)
+        task.wait(0.1)
+    end
+end
+
+-- ===== TOP BAR =====
+local topBar = Instance.new("Frame")
+topBar.Size = UDim2.new(1, 0, 0, 40)
+topBar.Position = UDim2.new(0, 0, 0, 0)
+topBar.BackgroundColor3 = Color3.new(0.9, 0.9, 0.9)
+topBar.Parent = mainFrame
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(0, 200, 0, 20)
+titleLabel.Position = UDim2.new(0.5, -100, 0.5, -10)
+titleLabel.Text = "Dasker V2"
+titleLabel.TextColor3 = Color3.new(0, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Font = Enum.Font.SourceSansBold
+titleLabel.TextSize = 18
+titleLabel.Parent = topBar
+
+local closeButton = Instance.new("TextButton")
+closeButton.Size = UDim2.new(0, 27, 0, 27)
+closeButton.Position = UDim2.new(1, -32, 0.5, -13)
+closeButton.Text = "✖️"
+closeButton.BackgroundColor3 = Color3.new(0.8, 0.8, 0.8)
+closeButton.TextColor3 = Color3.new(0, 0, 0)
+closeButton.Font = Enum.Font.SourceSansBold
+closeButton.TextSize = 18
+closeButton.Parent = topBar
+
+local minimizeButton = Instance.new("TextButton")
+minimizeButton.Size = UDim2.new(0, 27, 0, 27)
+minimizeButton.Position = UDim2.new(1, -64, 0.5, -13)
+minimizeButton.Text = "➖"
+minimizeButton.BackgroundColor3 = Color3.new(0.8, 0.8, 0.8)
+minimizeButton.TextColor3 = Color3.new(0, 0, 0)
+minimizeButton.Font = Enum.Font.SourceSansBold
+minimizeButton.TextSize = 18
+minimizeButton.Parent = topBar
+
+local corner1 = Instance.new("UICorner")
+corner1.CornerRadius = UDim.new(0.2, 0)
+corner1.Parent = closeButton
+
+local corner2 = Instance.new("UICorner")
+corner2.CornerRadius = UDim.new(0.2, 0)
+corner2.Parent = minimizeButton
+
+-- ===== DRAG =====
+local dragging = false
+local dragInput, dragStart, startPos
+
+mainFrame.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = mainFrame.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
+end)
+
+mainFrame.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and (input == dragInput) then
+        local delta = input.Position - dragStart
+        mainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+-- ===== LEFT FRAME =====
+local leftFrame = Instance.new("Frame")
+leftFrame.Size = UDim2.new(0, 130, 1, -40)
+leftFrame.Position = UDim2.new(0, 0, 0, 40)
+leftFrame.BackgroundColor3 = Color3.new(0.9, 0.9, 0.9)
+leftFrame.Parent = mainFrame
+
+-- ===== RIGHT FRAME =====
+local rightFrame = Instance.new("Frame")
+rightFrame.Size = UDim2.new(1, -130, 1, -40)
+rightFrame.Position = UDim2.new(0, 130, 0, 40)
+rightFrame.BackgroundColor3 = Color3.new(1, 1, 1)
+rightFrame.Parent = mainFrame
+
+local welcomeLabel = Instance.new("TextLabel")
+welcomeLabel.Size = UDim2.new(0, 200, 0, 50)
+welcomeLabel.Position = UDim2.new(0.5, -100, 0.5, -100)
+welcomeLabel.Text = "مرحبًا بك!"
+welcomeLabel.TextColor3 = Color3.new(0, 0, 0)
+welcomeLabel.BackgroundTransparency = 1
+welcomeLabel.Font = Enum.Font.SourceSansBold
+welcomeLabel.TextSize = 24
+welcomeLabel.Parent = rightFrame
+
+-- ===== BORDERS =====
+local function addBorders()
+    local borderColor = Color3.new(0, 0, 0)
+    local borders = {  
+        {Size = UDim2.new(1, 0, 0, 2), Position = UDim2.new(0, 0, 0, 0)},  
+        {Size = UDim2.new(1, 0, 0, 2), Position = UDim2.new(0, 0, 1, -2)},  
+        {Size = UDim2.new(0, 2, 1, 0), Position = UDim2.new(0, 0, 0, 0)},  
+        {Size = UDim2.new(0, 2, 1, 0), Position = UDim2.new(1, -2, 0, 0)}  
+    }  
+    for _, data in pairs(borders) do  
+        local border = Instance.new("Frame")  
+        border.Size = data.Size  
+        border.Position = data.Position  
+        border.BackgroundColor3 = borderColor  
+        border.Parent = mainFrame  
+    end  
+    local topBarBorders = {  
+        {Size = UDim2.new(1, 0, 0, 2), Position = UDim2.new(0, 0, 0, 0)},  
+        {Size = UDim2.new(1, 0, 0, 2), Position = UDim2.new(0, 0, 1, -2)},  
+        {Size = UDim2.new(0, 2, 1, 0), Position = UDim2.new(0, 0, 0, 0)},  
+        {Size = UDim2.new(0, 2, 1, 0), Position = UDim2.new(1, -2, 0, 0)}  
+    }  
+    for _, data in pairs(topBarBorders) do  
+        local border = Instance.new("Frame")  
+        border.Size = data.Size  
+        border.Position = data.Position  
+        border.BackgroundColor3 = borderColor  
+        border.Parent = topBar  
+    end
+end
+
+addBorders()
+
+-- ===== MINIMIZE =====
+local isMinimized = false
+minimizeButton.MouseButton1Click:Connect(function()
+    if isMinimized then
+        mainFrame.Size = UDim2.new(0, 450, 0, 480)
+        minimizeButton.Text = "➖"
+        leftFrame.Visible = true
+        rightFrame.Visible = true
+        isMinimized = false
+    else
+        mainFrame.Size = UDim2.new(0, 450, 0, 40)
+        minimizeButton.Text = "➕"
+        leftFrame.Visible = false
+        rightFrame.Visible = false
+        isMinimized = true
+    end
+end)
+
+-- ===== BUTTONS =====
+local buttons = {
+    {Text = "كاشف لاعبين", Position = UDim2.new(0, 10, 0, 10)},
+    {Text = "ايمبوت", Position = UDim2.new(0, 10, 0, 50)},
+    {Text = "استهداف", Position = UDim2.new(0, 10, 0, 90)},
+    {Text = "مضادات", Position = UDim2.new(0, 10, 0, 130)},
+    {Text = "تفعيلات", Position = UDim2.new(0, 10, 0, 170)},
+    {Text = "مابات", Position = UDim2.new(0, 10, 0, 210)},
+    {Text = "مطور", Position = UDim2.new(0, 10, 0, 250)}
+}
+
+local function clearRightFrame()
+    for _, child in pairs(rightFrame:GetChildren()) do
+        if child:IsA("TextButton") or child:IsA("TextBox") or child:IsA("Frame") or child:IsA("ScrollingFrame") or child:IsA("ImageLabel") then
+            child:Destroy()
+        end
+    end
+end
+
+-- ===== CONTENT FUNCTIONS =====
+local function createContentForTab(tabName)
+    clearRightFrame()
+    welcomeLabel.Visible = false
+
+    if tabName == "كاشف لاعبين" then
+        local espToggleButton = Instance.new("TextButton")
+        espToggleButton.Size = UDim2.new(0, 200, 0, 30)
+        espToggleButton.Position = UDim2.new(0, 15, 0, 10)
+        espToggleButton.Text = isESPEnabled and "إيقاف كشف الجسم" or "كشف الجسم"
+        espToggleButton.BackgroundColor3 = Color3.new(0.8, 0.8, 0.8)
+        espToggleButton.TextColor3 = Color3.new(0, 0, 0)
+        espToggleButton.Font = Enum.Font.SourceSansBold
+        espToggleButton.TextSize = 14
+        espToggleButton.Parent = rightFrame
+
+        local espButtonCorner = Instance.new("UICorner")
+        espButtonCorner.CornerRadius = UDim.new(0.2, 0)
+        espButtonCorner.Parent = espToggleButton
+
+        espToggleButton.MouseButton1Click:Connect(function()
+            ToggleESP()
+            espToggleButton.Text = isESPEnabled and "إيقاف كشف الجسم" or "كشف الجسم"
+        end)
+
+    elseif tabName == "ايمبوت" then
+        -- Aimbot
+        local showX = false
+        local autoAimEnabled = false
+        local ignoreWall = false
+        local headAim = false
+        local chestAim = false
+        local fovCircleEnabled = false
+        local xLabel = nil
+        local fovCircle = nil
+
+        local function getPlayerInDirection()
+            local players = Players:GetPlayers()
+            local localPlayer = LocalPlayer
+            local char = getCharacter()
+            if not char or not getRoot() then return nil end
+            local camera = Camera
+            local cameraDirection = camera.CFrame.LookVector
+            local nearestPlayer = nil
+            local minAngle = math.huge
+            for _, player in ipairs(players) do
+                if player ~= localPlayer and player.Character then
+                    local targetRoot = player.Character:FindFirstChild("HumanoidRootPart")
+                    if targetRoot then
+                        local playerDirection = (targetRoot.Position - camera.CFrame.Position).unit
+                        local angle = math.acos(cameraDirection:Dot(playerDirection))
+                        if angle < math.rad(90) and angle < minAngle then
+                            minAngle = angle
+                            nearestPlayer = player
+                        end
+                    end
+                end
+            end
+            return nearestPlayer
+        end
+
+        local function isPlayerVisible(player)
+            if not player or not player.Character then return false end
+            local camera = Camera
+            local rootPart = player.Character:FindFirstChild("HumanoidRootPart")
+            if not rootPart then return false end
+            local ray = Ray.new(camera.CFrame.Position, (rootPart.Position - camera.CFrame.Position).unit * 1000)
+            local hit, position = workspace:FindPartOnRay(ray, getCharacter(), false, true)
+            return hit == nil or hit.Parent == player.Character
+        end
+
+        local function isPlayerInFOV(player)
+            if not player or not player.Character then return false end
+            local camera = Camera
+            local rootPart = player.Character:FindFirstChild("HumanoidRootPart")
+            if not rootPart then return false end
+            local screenPoint, onScreen = camera:WorldToScreenPoint(rootPart.Position)
+            if onScreen then
+                local center = Vector2.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
+                local distance = (Vector2.new(screenPoint.X, screenPoint.Y) - center).Magnitude
+                return distance <= (fovCircle and fovCircle.Radius or 100)
+            end
+            return false
+        end
+
+        local function updateFOVCircle()
+            if fovCircle then
+                local camera = Camera
+                local screenCenter = Vector2.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
+                fovCircle.Position = screenCenter
+            end
+        end
+
+        local function toggleFOVCircle()
+            fovCircleEnabled = not fovCircleEnabled
+            if fovCircleEnabled then
+                if not fovCircle then
+                    fovCircle = Drawing.new("Circle")
+                    fovCircle.Radius = 100
+                    fovCircle.Thickness = 2
+                    fovCircle.Color = Color3.fromRGB(255, 0, 0)
+                    fovCircle.Filled = false
+                    fovCircle.Visible = true
+                end
+            else
+                if fovCircle then
+                    fovCircle:Remove()
+                    fovCircle = nil
+                end
+            end
+        end
+
+        local heartbeatConnection
+        heartbeatConnection = RunService.Heartbeat:Connect(function()
+            task.wait(0.1)
+            updateFOVCircle()
+            if autoAimEnabled then
+                local player = getPlayerInDirection()
+                if player and player.Character then
+                    local targetRoot = player.Character:FindFirstChild("HumanoidRootPart")
+                    if targetRoot then
+                        if not ignoreWall or isPlayerVisible(player) then
+                            if fovCircleEnabled then
+                                if isPlayerInFOV(player) then
+                                    local camera = Camera
+                                    local targetPart = headAim and player.Character:FindFirstChild("Head") or chestAim and player.Character:FindFirstChild("UpperTorso") or targetRoot
+                                    if targetPart and player.Character:FindFirstChildOfClass("Humanoid") and player.Character.Humanoid.Health > 0 then
+                                        camera.CFrame = CFrame.new(camera.CFrame.Position, targetPart.Position)
+                                    end
+                                end
+                            else
+                                local camera = Camera
+                                local targetPart = headAim and player.Character:FindFirstChild("Head") or chestAim and player.Character:FindFirstChild("UpperTorso") or targetRoot
+                                if targetPart and player.Character:FindFirstChildOfClass("Humanoid") and player.Character.Humanoid.Health > 0 then
+                                    camera.CFrame = CFrame.new(camera.CFrame.Position, targetPart.Position)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end)
+        table.insert(connections, heartbeatConnection)
+
+        local buttonNames = { "المؤشر", "تصويب تلقائي", "تجاهل الجدار", "الدائرة", "رأس", "الصدر" }
+        local buttonStates = { "إيقاف المؤشر", "إيقاف تصويب تلقائي", "إيقاف تجاهل الجدار", "إيقاف الدائرة" }
+
+        for i = 1, #buttonNames do
+            local btn = Instance.new("TextButton")
+            btn.Size = UDim2.new(0, 200, 0, 30)
+            btn.Position = UDim2.new(0, 15, 0, 10 + (i - 1) * 40)
+            btn.Text = buttonNames[i]
+            btn.BackgroundColor3 = Color3.new(0.8, 0.8, 0.8)
+            btn.TextColor3 = Color3.new(0, 0, 0)
+            btn.Font = Enum.Font.SourceSansBold
+            btn.TextSize = 14
+            btn.Parent = rightFrame
+
+            local btnCorner = Instance.new("UICorner")
+            btnCorner.CornerRadius = UDim.new(0.2, 0)
+            btnCorner.Parent = btn
+
+            btn.MouseButton1Click:Connect(function()
+                if i == 1 then
+                    showX = not showX
+                    if showX then
+                        if not xLabel then
+                            xLabel = Instance.new("TextLabel")
+                            xLabel.Size = UDim2.new(0, 50, 0, 50)
+                            xLabel.Position = UDim2.new(0.5, -25, 0.5, -54)
+                            xLabel.Text = "+"
+                            xLabel.TextSize = 20
+                            xLabel.TextColor3 = Color3.fromRGB(255, 0, 0)
+                            xLabel.BackgroundTransparency = 1
+                            xLabel.Parent = screenGui
+                        end
+                        btn.Text = buttonStates[1]
+                    else
+                        if xLabel then
+                            xLabel:Destroy()
+                            xLabel = nil
+                        end
+                        btn.Text = buttonNames[1]
+                    end
+                elseif i == 2 then 
+                    autoAimEnabled = not autoAimEnabled
+                    btn.Text = autoAimEnabled and buttonStates[2] or buttonNames[2]
+                elseif i == 3 then
+                    ignoreWall = not ignoreWall
+                    btn.Text = ignoreWall and buttonStates[3] or buttonNames[3]
+                elseif i == 4 then
+                    toggleFOVCircle()
+                    btn.Text = fovCircleEnabled and buttonStates[4] or buttonNames[4]
+                elseif i == 5 then
+                    headAim = true
+                    chestAim = false
+                elseif i == 6 then
+                    chestAim = true
+                    headAim = false
+                end
+            end)
+        end
+
+    elseif tabName == "استهداف" then
+        -- ===== استهداف (معدل - بدون Fling) =====
+        
+        -- اختيار اللاعب
+        local dropdownLabel = Instance.new("TextLabel", rightFrame)
+        dropdownLabel.Size = UDim2.new(0, 200, 0, 20)
+        dropdownLabel.Position = UDim2.new(0, 15, 0, 10)
+        dropdownLabel.Text = "اختر لاعب:"
+        dropdownLabel.TextColor3 = Color3.new(0, 0, 0)
+        dropdownLabel.BackgroundTransparency = 1
+        dropdownLabel.Font = Enum.Font.SourceSansBold
+        dropdownLabel.TextSize = 14
+
+        local selectedDisplay = Instance.new("TextButton", rightFrame)
+        selectedDisplay.Size = UDim2.new(0, 200, 0, 30)
+        selectedDisplay.Position = UDim2.new(0, 15, 0, 35)
+        selectedDisplay.Text = "لا يوجد لاعب"
+        selectedDisplay.BackgroundColor3 = Color3.new(0.8, 0.8, 0.8)
+        selectedDisplay.TextColor3 = Color3.new(0, 0, 0)
+        selectedDisplay.Font = Enum.Font.SourceSansBold
+        selectedDisplay.TextSize = 14
+
+        local dropdownCorner = Instance.new("UICorner")
+        dropdownCorner.CornerRadius = UDim.new(0.2, 0)
+        dropdownCorner.Parent = selectedDisplay
+
+        local isDropdownOpen = false
+        local dropdownList = nil
+
+        selectedDisplay.MouseButton1Click:Connect(function()
+            isDropdownOpen = not isDropdownOpen
+            if isDropdownOpen then
+                if dropdownList then dropdownList:Destroy() end
+                dropdownList = Instance.new("ScrollingFrame", rightFrame)
+                dropdownList.Size = UDim2.new(0, 200, 0, 100)
+                dropdownList.Position = UDim2.new(0, 15, 0, 70)
+                dropdownList.BackgroundColor3 = Color3.new(0.9, 0.9, 0.9)
+                dropdownList.CanvasSize = UDim2.new(0, 0, 0, 0)
+                dropdownList.ScrollBarThickness = 4
+
+                local listLayout = Instance.new("UIListLayout", dropdownList)
+                listLayout.Padding = UDim.new(0, 2)
+
+                for _, player in ipairs(Players:GetPlayers()) do
+                    if player ~= LocalPlayer then
+                        local btn = Instance.new("TextButton", dropdownList)
+                        btn.Size = UDim2.new(1, 0, 0, 25)
+                        btn.Text = player.Name
+                        btn.BackgroundColor3 = Color3.new(0.8, 0.8, 0.8)
+                        btn.TextColor3 = Color3.new(0, 0, 0)
+                        btn.Font = Enum.Font.SourceSansBold
+                        btn.TextSize = 12
+
+                        local btnCorner = Instance.new("UICorner")
+                        btnCorner.CornerRadius = UDim.new(0.2, 0)
+                        btnCorner.Parent = btn
+
+                        btn.MouseButton1Click:Connect(function()
+                            targetPlayer = player
+                            targetName = player.Name
+                            selectedDisplay.Text = player.Name .. " ✅"
+                            TargetAvatar.Image = Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size420x420)
+                            TargetNameLabel.Text = player.DisplayName .. " ✅"
+                            if dropdownList then dropdownList:Destroy() end
+                            isDropdownOpen = false
+                            SendNotification("✅ تم التحديد", "اللاعب: " .. player.Name, 2)
+                        end)
+
+                        listLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+                            dropdownList.CanvasSize = UDim2.new(0, 0, 0, listLayout.AbsoluteContentSize.Y + 10)
+                        end)
+                    end
+                end
+            else
+                if dropdownList then dropdownList:Destroy() end
+            end
+        end)
+
+        -- معلومات الهدف
+        local TargetInfoFrame = Instance.new("Frame", rightFrame)
+        TargetInfoFrame.BackgroundColor3 = Color3.new(0.9, 0.9, 0.9)
+        TargetInfoFrame.Size = UDim2.new(1, -20, 0, 70)
+        TargetInfoFrame.Position = UDim2.new(0, 15, 0, 115)
+
+        local InfoCorner = Instance.new("UICorner")
+        InfoCorner.CornerRadius = UDim.new(0, 3)
+        InfoCorner.Parent = TargetInfoFrame
+
+        local TargetAvatar = Instance.new("ImageLabel", TargetInfoFrame)
+        TargetAvatar.BackgroundColor3 = Color3.new(0.8, 0.8, 0.8)
+        TargetAvatar.Position = UDim2.new(0.03, 0, 0.1, 0)
+        TargetAvatar.Size = UDim2.new(0, 55, 0, 55)
+        TargetAvatar.Image = "rbxassetid://18856922447"
+
+        local AvatarCorner2 = Instance.new("UICorner")
+        AvatarCorner2.CornerRadius = UDim.new(0, 3)
+        AvatarCorner2.Parent = TargetAvatar
+
+        local TargetNameLabel = Instance.new("TextLabel", TargetInfoFrame)
+        TargetNameLabel.BackgroundTransparency = 1
+        TargetNameLabel.Position = UDim2.new(0.3, 0, 0.2, 0)
+        TargetNameLabel.Size = UDim2.new(0.65, 0, 0, 40)
+        TargetNameLabel.Font = Enum.Font.SourceSansBold
+        TargetNameLabel.Text = "No Target"
+        TargetNameLabel.TextColor3 = Color3.new(0, 0, 0)
+        TargetNameLabel.TextSize = 15
+        TargetNameLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+        -- Row 1: View + Teleport
+        local Row1 = Instance.new("Frame", rightFrame)
+        Row1.BackgroundTransparency = 1
+        Row1.Size = UDim2.new(1, -20, 0, 40)
+        Row1.Position = UDim2.new(0, 15, 0, 190)
+
+        local Row1Layout = Instance.new("UIListLayout", Row1)
+        Row1Layout.FillDirection = Enum.FillDirection.Horizontal
+        Row1Layout.Padding = UDim.new(0, 4)
+
+        local function CreateSmallButton(parent, text, callback)
+            local btn = Instance.new("TextButton", parent)
+            btn.BackgroundColor3 = Color3.new(0.8, 0.8, 0.8)
+            btn.Size = UDim2.new(0.5, -2, 1, 0)
+            btn.Font = Enum.Font.SourceSansBold
+            btn.Text = text
+            btn.TextColor3 = Color3.new(0, 0, 0)
+            btn.TextSize = 12
+            btn.AutoButtonColor = false
+            local corner = Instance.new("UICorner")
+            corner.CornerRadius = UDim.new(0, 3)
+            corner.Parent = btn
+            btn.MouseButton1Click:Connect(function()
+                callback(btn)
+            end)
+            return btn
+        end
+
+        -- View
+        CreateSmallButton(Row1, "View: OFF", function(btn)
+            viewEnabled = not viewEnabled
+            btn.Text = "View: " .. (viewEnabled and "ON" or "OFF")
+            
+            if viewEnabled and targetPlayer and targetPlayer.Character then
+                local hum = targetPlayer.Character:FindFirstChildOfClass("Humanoid")
+                if hum then                    Camera.CameraSubject = hum
+                else
+                    Camera.CameraSubject = targetPlayer.Character
+                end
+            else
+                local char = LocalPlayer.Character
+                if char then
+                    local hum = char:FindFirstChildOfClass("Humanoid")
+                    Camera.CameraSubject = hum or char
+                end
+            end
+        end)
+
+        -- Teleport
+        CreateSmallButton(Row1, "Teleport", function()
+            if targetPlayer and targetPlayer.Character then
+                local targetRoot = targetPlayer.Character:FindFirstChild("HumanoidRootPart")
+                if targetRoot then
+                    local char = LocalPlayer.Character
+                    if char then
+                        local root = char:FindFirstChild("HumanoidRootPart")
+                        if root then
+                            root.CFrame = targetRoot.CFrame
+                            SendNotification("✅ تم", "تم التليفورت!", 2)
+                        end
+                    end
+                end
+            else
+                SendNotification("❌ خطأ", "اختر لاعباً أولاً!", 2)
+            end
+        end)
+
+        -- Row 2: Head Sit + Back Sit
+        local Row2 = Instance.new("Frame", rightFrame)
+        Row2.BackgroundTransparency = 1
+        Row2.Size = UDim2.new(1, -20, 0, 40)
+        Row2.Position = UDim2.new(0, 15, 0, 235)
+
+        local Row2Layout = Instance.new("UIListLayout", Row2)
+        Row2Layout.FillDirection = Enum.FillDirection.Horizontal
+        Row2Layout.Padding = UDim.new(0, 4)
+
+        -- Head Sit
+        CreateSmallButton(Row2, "Head Sit: OFF", function(btn)
+            headSitEnabled = not headSitEnabled
+            btn.Text = "Head Sit: " .. (headSitEnabled and "ON" or "OFF")
+            
+            if headSitEnabled then
+                DisableAllPositioning()
+                headSitEnabled = true
+                SendNotification("Head Sit", "ON", 2)
+            else
+                SendNotification("Head Sit", "OFF", 2)
+            end
+        end)
+
+        -- Back Sit
+        CreateSmallButton(Row2, "Back Sit: OFF", function(btn)
+            backSitEnabled = not backSitEnabled
+            btn.Text = "Back Sit: " .. (backSitEnabled and "ON" or "OFF")
+            
+            if backSitEnabled then
+                DisableAllPositioning()
+                backSitEnabled = true
+                SendNotification("Back Sit", "ON", 2)
+            else
+                SendNotification("Back Sit", "OFF", 2)
+            end
+        end)
+
+        -- Row 3: Bang + Face Sit
+        local Row3 = Instance.new("Frame", rightFrame)
+        Row3.BackgroundTransparency = 1
+        Row3.Size = UDim2.new(1, -20, 0, 40)
+        Row3.Position = UDim2.new(0, 15, 0, 280)
+
+        local Row3Layout = Instance.new("UIListLayout", Row3)
+        Row3Layout.FillDirection = Enum.FillDirection.Horizontal
+        Row3Layout.Padding = UDim.new(0, 4)
+
+        -- Bang
+        CreateSmallButton(Row3, "Bang: OFF", function(btn)
+            bangEnabled = not bangEnabled
+            btn.Text = "Bang: " .. (bangEnabled and "ON" or "OFF")
+            
+            if bangEnabled then
+                DisableAllPositioning()
+                bangEnabled = true
+                SendNotification("Bang", "ON", 2)
+            else
+                SendNotification("Bang", "OFF", 2)
+            end
+        end)
+
+        -- Face Sit
+        CreateSmallButton(Row3, "Face Sit: OFF", function(btn)
+            faceSitEnabled = not faceSitEnabled
+            btn.Text = "Face Sit: " .. (faceSitEnabled and "ON" or "OFF")
+            
+            if faceSitEnabled then
+                DisableAllPositioning()
+                faceSitEnabled = true
+                SendNotification("Face Sit", "ON", 2)
+            else
+                SendNotification("Face Sit", "OFF", 2)
+            end
+        end)
+
+        -- ===== ❌ Fling تم حذفه =====
+        -- ❌ لا يوجد Row4
+
+        -- ===== Positioning Loop =====
+        local positionConnection
+        positionConnection = RunService.Heartbeat:Connect(function()
+            task.wait(0.1)
+            pcall(function()
+                -- Face Sit + Bang
+                if (faceSitEnabled or bangEnabled) and targetPlayer and targetPlayer.Character then
+                    local targetChar = targetPlayer.Character
+                    if not targetChar:FindFirstChild("HumanoidRootPart") then return end
+                    
+                    local char = LocalPlayer.Character
+                    if not char then return end
+                    
+                    local root = char:FindFirstChild("HumanoidRootPart")
+                    local hum = char:FindFirstChildOfClass("Humanoid")
+                    if not root or not hum then return end
+                    
+                    local move = math.sin(tick() * 150) * 1.5
+                    root.Velocity = Vector3.zero
+                    
+                    if faceSitEnabled and targetChar:FindFirstChild("Head") then
+                        hum.Sit = true
+                        root.CFrame = targetChar.Head.CFrame * CFrame.new(0, 0.2, -0.5 + move) * CFrame.Angles(0, math.rad(180), 0)
+                    elseif bangEnabled then
+                        hum.Sit = false
+                        root.CFrame = targetChar.HumanoidRootPart.CFrame * CFrame.new(0, 0.5, 1.1 + move)
+                    end
+                end
+                
+                -- Head Sit
+                if headSitEnabled and targetPlayer and targetPlayer.Character then
+                    local targetChar = targetPlayer.Character
+                    local targetHead = targetChar:FindFirstChild("Head")
+                    if targetHead then
+                        local char = LocalPlayer.Character
+                        if char then
+                            local root = char:FindFirstChild("HumanoidRootPart")
+                            local hum = char:FindFirstChildOfClass("Humanoid")
+                            if root and hum then
+                                hum.Sit = true
+                                root.Velocity = Vector3.zero
+                                root.CFrame = targetHead.CFrame * CFrame.new(0, 1.6, 0)
+                            end
+                        end
+                    end
+                end
+                
+                -- Back Sit
+                if backSitEnabled and targetPlayer and targetPlayer.Character then
+                    local targetChar = targetPlayer.Character
+                    local targetTorso = targetChar:FindFirstChild("UpperTorso") or targetChar:FindFirstChild("Torso")
+                    if targetTorso then
+                        local char = LocalPlayer.Character
+                        if char then
+                            local root = char:FindFirstChild("HumanoidRootPart")
+                            local hum = char:FindFirstChildOfClass("Humanoid")
+                            if root and hum then
+                                hum.Sit = true
+                                root.Velocity = Vector3.zero
+                                root.CFrame = targetTorso.CFrame * CFrame.new(0, 0.6, 1)
+                            end
+                        end
+                    end
+                end
+            end)
+        end)
+        table.insert(connections, positionConnection)
+
+    elseif tabName == "مضادات" then
+        local antiList = {
+            {Text = "مضاد Ban"},
+            {Text = "مضاد Kick"},
+            {Text = "مضاد AFK"},
+            {Text = "مضاد فويد (فوق وتحت)"},
+            {Text = "مضاد فلينق"}
+        }
+
+        for i, antiData in ipairs(antiList) do
+            local btn = Instance.new("TextButton", rightFrame)
+            btn.Size = UDim2.new(1, -20, 0, 40)
+            btn.Position = UDim2.new(0, 15, 0, 10 + (i - 1) * 48)
+            btn.Text = antiData.Text .. ": OFF"
+            btn.BackgroundColor3 = Color3.new(0.8, 0.8, 0.8)
+            btn.TextColor3 = Color3.new(0, 0, 0)
+            btn.Font = Enum.Font.SourceSansBold
+            btn.TextSize = 14
+
+            local btnCorner = Instance.new("UICorner")
+            btnCorner.CornerRadius = UDim.new(0.2, 0)
+            btnCorner.Parent = btn
+
+            btn.MouseButton1Click:Connect(function()
+                if antiData.Text == "مضاد Ban" then
+                    antiBan = not antiBan
+                    btn.Text = "مضاد Ban: " .. (antiBan and "ON" or "OFF")
+                    SendNotification("مضاد Ban", antiBan and "ON" or "OFF", 2)
+                    if antiBan then task.spawn(AntiBan) end
+                elseif antiData.Text == "مضاد Kick" then
+                    antiKick = not antiKick
+                    btn.Text = "مضاد Kick: " .. (antiKick and "ON" or "OFF")
+                    SendNotification("مضاد Kick", antiKick and "ON" or "OFF", 2)
+                    if antiKick then task.spawn(AntiKick) end
+                elseif antiData.Text == "مضاد AFK" then
+                    antiAFK = not antiAFK
+                    btn.Text = "مضاد AFK: " .. (antiAFK and "ON" or "OFF")
+                    SendNotification("مضاد AFK", antiAFK and "ON" or "OFF", 2)
+                    if antiAFK then task.spawn(AntiAFK) end
+                elseif antiData.Text == "مضاد فويد (فوق وتحت)" then
+                    antiVoid = not antiVoid
+                    btn.Text = "مضاد فويد: " .. (antiVoid and "ON" or "OFF")
+                    SendNotification("مضاد فويد", antiVoid and "ON" or "OFF", 2)
+                    if antiVoid then task.spawn(AntiVoid) end
+                elseif antiData.Text == "مضاد فلينق" then
+                    antiFling = not antiFling
+                    btn.Text = "مضاد فلينق: " .. (antiFling and "ON" or "OFF")
+                    SendNotification("مضاد فلينق", antiFling and "ON" or "OFF", 2)
+                    if antiFling then task.spawn(AntiFling) end
+                end
+            end)
+        end
+
+    elseif tabName == "تفعيلات" then
+        local activationButtons = {
+            {Text = "طيران", Position = UDim2.new(0, 15, 0, 10)},
+            {Text = "اختراق الجدار", Position = UDim2.new(0, 15, 0, 50)},
+            {Text = "قفز لانهائي", Position = UDim2.new(0, 15, 0, 90)}
+        }
+
+        for _, activationButtonData in pairs(activationButtons) do
+            local activationButton = Instance.new("TextButton", rightFrame)
+            activationButton.Size = UDim2.new(0, 200, 0, 30)
+            activationButton.Position = activationButtonData.Position
+            activationButton.Text = activationButtonData.Text
+            activationButton.BackgroundColor3 = Color3.new(0.8, 0.8, 0.8)
+            activationButton.TextColor3 = Color3.new(0, 0, 0)
+            activationButton.Font = Enum.Font.SourceSansBold
+            activationButton.TextSize = 14
+
+            local activationButtonCorner = Instance.new("UICorner")
+            activationButtonCorner.CornerRadius = UDim.new(0.2, 0)
+            activationButtonCorner.Parent = activationButton
+
+            if activationButtonData.Text == "طيران" then
+                activationButton.MouseButton1Click:Connect(function()
+                    loadstring(game:HttpGet("https://rawscripts.net/raw/Universal-Script-Fly-V3-X-132770"))()
+                end)
+            elseif activationButtonData.Text == "اختراق الجدار" then
+                activationButton.MouseButton1Click:Connect(function()
+                    noclipEnabled = not noclipEnabled
+                    if noclipEnabled then
+                        EnableNoclip()
+                        activationButton.Text = "اختراق الجدار: ON"
+                        SendNotification("Noclip", "ON", 2)
+                    else
+                        DisableNoclip()
+                        activationButton.Text = "اختراق الجدار: OFF"
+                        SendNotification("Noclip", "OFF", 2)
+                    end
+                end)
+            elseif activationButtonData.Text == "قفز لانهائي" then
+                activationButton.MouseButton1Click:Connect(function()
+                    infJumpEnabled = not infJumpEnabled
+                    activationButton.Text = infJumpEnabled and "قفز لانهائي: ON" or "قفز لانهائي: OFF"
+                    SendNotification("قفز لانهائي", infJumpEnabled and "ON" or "OFF", 2)
+                end)
+            end
+        end
+
+        local newButtons = {
+            {Text = "السرعة", Position = UDim2.new(0, 15, 0, 140), DefaultValue = speedValue},
+            {Text = "القفز العالي", Position = UDim2.new(0, 15, 0, 180), DefaultValue = jumpValue}
+        }
+
+        for _, btnData in pairs(newButtons) do
+            local btn = Instance.new("TextButton", rightFrame)
+            btn.Size = UDim2.new(0, 130, 0, 30)
+            btn.Position = btnData.Position
+            btn.Text = btnData.Text
+            btn.BackgroundColor3 = Color3.new(0.8, 0.8, 0.8)
+            btn.TextColor3 = Color3.new(0, 0, 0)
+            btn.Font = Enum.Font.SourceSansBold
+            btn.TextSize = 14
+
+            local btnCorner = Instance.new("UICorner")
+            btnCorner.CornerRadius = UDim.new(0.2, 0)
+            btnCorner.Parent = btn
+
+            local textBox = Instance.new("TextBox", btn)
+            textBox.Size = UDim2.new(0, 50, 0, 30)
+            textBox.Position = UDim2.new(1, 15, 0.5, -15)
+            textBox.Text = tostring(btnData.DefaultValue)
+            textBox.BackgroundColor3 = Color3.new(0.9, 0.9, 0.9)
+            textBox.TextColor3 = Color3.new(0, 0, 0)
+            textBox.Font = Enum.Font.SourceSansBold
+            textBox.TextSize = 14
+
+            btn.MouseButton1Click:Connect(function()
+                local value = tonumber(textBox.Text)
+                if value then
+                    if btnData.Text == "السرعة" then
+                        speedValue = value
+                        updateSpeed()
+                    elseif btnData.Text == "القفز العالي" then
+                        jumpValue = value
+                        updateJump()
+                    end
+                end
+            end)
+        end
+
+    elseif tabName == "مابات" then
+        local mm2Button = Instance.new("TextButton", rightFrame)
+        mm2Button.Size = UDim2.new(0, 200, 0, 30)
+        mm2Button.Position = UDim2.new(0, 15, 0, 10)
+        mm2Button.Text = "MM2"
+        mm2Button.BackgroundColor3 = Color3.new(0.8, 0.8, 0.8)
+        mm2Button.TextColor3 = Color3.new(0, 0, 0)
+        mm2Button.Font = Enum.Font.SourceSansBold
+        mm2Button.TextSize = 14
+
+        local mm2ButtonCorner = Instance.new("UICorner")
+        mm2ButtonCorner.CornerRadius = UDim.new(0.2, 0)
+        mm2ButtonCorner.Parent = mm2Button
+
+        mm2Button.MouseButton1Click:Connect(function()
+            loadstring(game:HttpGet("https://pastefy.app/DrnmznUD/raw"))()
+        end)
+
+    elseif tabName == "مطور" then
+        local devFrame = Instance.new("Frame", rightFrame)
+        devFrame.Size = UDim2.new(1, -20, 0, 220)
+        devFrame.Position = UDim2.new(0, 15, 0, 10)
+        devFrame.BackgroundColor3 = Color3.fromRGB(240, 240, 240)
+        devFrame.BorderSizePixel = 0
+
+        local devCorner = Instance.new("UICorner")
+        devCorner.CornerRadius = UDim.new(0, 6)
+        devCorner.Parent = devFrame
+
+        local devAvatar = Instance.new("ImageLabel", devFrame)
+        devAvatar.Size = UDim2.new(0, 60, 0, 60)
+        devAvatar.Position = UDim2.new(0.03, 0, 0.1, 0)
+        devAvatar.BackgroundColor3 = Color3.fromRGB(200, 200, 200)
+        devAvatar.Image = "https://www.roblox.com/headshot-thumbnail/image?userId=8781487398&width=420&height=420&format=png"
+
+        local avatarCorner = Instance.new("UICorner")
+        avatarCorner.CornerRadius = UDim.new(1, 0)
+        avatarCorner.Parent = devAvatar
+
+        local devName = Instance.new("TextLabel", devFrame)
+        devName.Size = UDim2.new(0.6, 0, 0, 30)
+        devName.Position = UDim2.new(0.25, 0, 0.12, 0)
+        devName.Text = "Ghaithhicry"
+        devName.TextColor3 = Color3.fromRGB(0, 0, 0)
+        devName.BackgroundTransparency = 1
+        devName.Font = Enum.Font.GothamBold
+        devName.TextSize = 18
+        devName.TextXAlignment = Enum.TextXAlignment.Left
+
+        local role1 = Instance.new("TextLabel", devFrame)
+        role1.Size = UDim2.new(0.6, 0, 0, 22)
+        role1.Position = UDim2.new(0.25, 0, 0.45, 0)
+        role1.Text = "صانع سكربت"
+        role1.TextColor3 = Color3.fromRGB(100, 100, 100)
+        role1.BackgroundTransparency = 1
+        role1.Font = Enum.Font.GothamBold
+        role1.TextSize = 14
+        role1.TextXAlignment = Enum.TextXAlignment.Left
+
+        local role2 = Instance.new("TextLabel", devFrame)
+        role2.Size = UDim2.new(0.6, 0, 0, 22)
+        role2.Position = UDim2.new(0.25, 0, 0.65, 0)
+        role2.Text = "Ui صاحب سكربت"
+        role2.TextColor3 = Color3.fromRGB(100, 100, 100)
+        role2.BackgroundTransparency = 1
+        role2.Font = Enum.Font.GothamBold
+        role2.TextSize = 14
+        role2.TextXAlignment = Enum.TextXAlignment.Left
+
+        local leaveBtn = Instance.new("TextButton", rightFrame)
+        leaveBtn.Size = UDim2.new(1, -20, 0, 35)
+        leaveBtn.Position = UDim2.new(0, 15, 0, 240)
+        leaveBtn.Text = "Leave"
+        leaveBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+        leaveBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        leaveBtn.Font = Enum.Font.GothamBold
+        leaveBtn.TextSize = 16
+        leaveBtn.AutoButtonColor = false
+
+        local leaveCorner = Instance.new("UICorner")
+        leaveCorner.CornerRadius = UDim.new(0, 4)
+        leaveCorner.Parent = leaveBtn
+
+        leaveBtn.MouseEnter:Connect(function()
+            leaveBtn.BackgroundColor3 = Color3.fromRGB(220, 60, 60)
+        end)
+        leaveBtn.MouseLeave:Connect(function()
+            leaveBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+        end)
+        leaveBtn.MouseButton1Click:Connect(function()
+            TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+        end)
+
+        local respawnBtn = Instance.new("TextButton", rightFrame)
+        respawnBtn.Size = UDim2.new(1, -20, 0, 35)
+        respawnBtn.Position = UDim2.new(0, 15, 0, 280)
+        respawnBtn.Text = "Respawn"
+        respawnBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 200)
+        respawnBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        respawnBtn.Font = Enum.Font.GothamBold
+        respawnBtn.TextSize = 16
+        respawnBtn.AutoButtonColor = false
+
+        local respawnCorner = Instance.new("UICorner")
+        respawnCorner.CornerRadius = UDim.new(0, 4)
+        respawnCorner.Parent = respawnBtn
+
+        respawnBtn.MouseEnter:Connect(function()
+            respawnBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 220)
+        end)
+        respawnBtn.MouseLeave:Connect(function()
+            respawnBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 200)
+        end)
+        respawnBtn.MouseButton1Click:Connect(function()
+            local char = getCharacter()
+            if char then
+                char:BreakJoints()
+            end
+        end)
+
+        local resumeBtn = Instance.new("TextButton", rightFrame)
+        resumeBtn.Size = UDim2.new(1, -20, 0, 35)
+        resumeBtn.Position = UDim2.new(0, 15, 0, 320)
+        resumeBtn.Text = "Resume"
+        resumeBtn.BackgroundColor3 = Color3.fromRGB(50, 200, 50)
+        resumeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        resumeBtn.Font = Enum.Font.GothamBold
+        resumeBtn.TextSize = 16
+        resumeBtn.AutoButtonColor = false
+
+        local resumeCorner = Instance.new("UICorner")
+        resumeCorner.CornerRadius = UDim.new(0, 4)
+        resumeCorner.Parent = resumeBtn
+
+        resumeBtn.MouseEnter:Connect(function()
+            resumeBtn.BackgroundColor3 = Color3.fromRGB(60, 220, 60)
+        end)
+        resumeBtn.MouseLeave:Connect(function()
+            resumeBtn.BackgroundColor3 = Color3.fromRGB(50, 200, 50)
+        end)
+        resumeBtn.MouseButton1Click:Connect(function()
+            SendNotification("✅ Resume", "تم استئناف اللعبة!", 2)
+        end)
+    end
+end
+
+-- ===== BUTTON CLICK HANDLERS =====
+for _, buttonData in pairs(buttons) do
+    local button = Instance.new("TextButton", leftFrame)
+    button.Size = UDim2.new(0, 110, 0, 30)
+    button.Position = buttonData.Position
+    button.Text = buttonData.Text
+    button.BackgroundColor3 = Color3.new(0.8, 0.8, 0.8)
+    button.TextColor3 = Color3.new(0, 0, 0)
+    button.Font = Enum.Font.SourceSansBold
+    button.TextSize = 14
+
+    local buttonCorner = Instance.new("UICorner")
+    buttonCorner.CornerRadius = UDim.new(0.2, 0)
+    buttonCorner.Parent = button
+
+    button.MouseButton1Click:Connect(function()
+        createContentForTab(buttonData.Text)
+    end)
+end
+
+-- ===== CLOSE BUTTON =====
+closeButton.MouseButton1Click:Connect(function()
+    screenGui:Destroy()
+    isESPEnabled = false
+    for player, _ in pairs(trackedPlayers) do
+        RemoveESP(player)
+    end
+    speedValue = 16
+    jumpValue = 50
+    updateSpeed()
+    updateJump()
+    DisableNoclip()
+    disconnectAll()
+    local char = getCharacter()
+    if char and char:FindFirstChild("Humanoid") then
+        char.Humanoid.WalkSpeed = speedValue
+        char.Humanoid.JumpPower = jumpValue
+    end
+end)
+
+-- ===== PLAYER EVENTS =====
+Players.PlayerAdded:Connect(function(player)
+    player.CharacterAdded:Connect(function(character)
+        if isESPEnabled then
+            CreateESP(player)
+        end
+    end)
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+    RemoveESP(player)
+end)
+
+for _, player in pairs(Players:GetPlayers()) do
+    if player ~= LocalPlayer then
+        player.CharacterAdded:Connect(function(character)
+            if isESPEnabled then
+                CreateESP(player)
+            end
+        end)
+    end
+end
+
+SendNotification("✅ Dasker V2", "تم تحميل السكربت بنجاح!", 3)
+print("✅ Dasker V2 Loaded Successfully!")
